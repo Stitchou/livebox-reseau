@@ -1,3 +1,13 @@
+## 0.7.7 (développement) — filtre réversible des appareils sans IP
+
+- Ajoute la case **« Afficher sans IP »** à la barre d'outils, **décochée par défaut** : l'utilisateur peut vérifier quels équipements Orange intermittents sont cachés et les réafficher immédiatement, sans nouvelle requête réseau.
+- Masque uniquement les bulles sans IP en mode compact. Les nœuds et leurs liens Orange/Linksys restent présents dans le modèle interne ; les cadres CPL et les groupes Wi-Fi conservent leurs enfants.
+- Les `HomePlug` sans IP continuent à nommer et organiser leurs groupes violets même sans bulle ; les intermédiaires ordinaires sans IP ne font pas disparaître les descendants avec IP.
+- Met à jour les compteurs d'appareils selon l'affichage, les traits de connexion SVG et les raccordements aux cadres dont le parent est invisible.
+- Garde la topologie CPL/Linksys automatique et le stockage HAOS intacts ; aucun mapping manuel réintroduit.
+- Tests Chromium à 1600 px et 375 px : affichage masqué, coché, décoché, groupes CPL conservés, sans erreur JavaScript ni débordement ; tests Python et de topologie existants.
+- Non testé sur la Livebox réelle à ce stade.
+
 ## 0.7.6 — suppression du mapping manuel
 
 - Retire « ⚙ Configurer » de la fiche des appareils : seuls « Fiche HA » et la fermeture restent disponibles.

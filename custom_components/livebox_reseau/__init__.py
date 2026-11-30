@@ -28,7 +28,7 @@ LINKS = {"wifi", "ethernet", "cpl", "other"}
 _LOGGER = logging.getLogger(__name__)
 FRONTEND_PATH = Path(__file__).parent / "frontend"
 URL_BASE = "/livebox-reseau"
-RESOURCE_URL = URL_BASE + "/livebox-topologie-card.js?v=0.7.7"
+RESOURCE_URL = URL_BASE + "/livebox-topologie-card.js?v=0.7.8"
 TOPOLOGY_CACHE_SECONDS = 900
 TOPOLOGY_FORCE_MIN_SECONDS = 45
 
@@ -62,7 +62,7 @@ def _clean_overrides(raw: Any) -> dict[str, dict[str, Any]]:
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """Enregistre la carte intégrée et les commandes WebSocket une seule fois."""
-    for command in (websocket_get, websocket_set, websocket_import, websocket_subscribe, websocket_topology):
+    for command in (websocket_get, websocket_set, websocket_import, websocket_subscribe, websocket_topology, websocket_radio):
         websocket_api.async_register_command(hass, command)
 
     await hass.http.async_register_static_paths(
@@ -303,3 +303,23 @@ async def websocket_topology(hass, connection, msg):
                                       "Topologie Livebox indisponible")
             return
         connection.send_result(msg["id"], parsed)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "livebox_reseau/radio"})
+@callback
+def websocket_radio(hass, connection, msg):
+    """Lectures Cudy/Shelly depuis les registres HA, sans configuration manuelle."""
+    if DOMAIN not in hass.data:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Intégration non chargée")
+        return
+    try:
+        from homeassistant.helpers import device_registry, entity_registry
+        from .radio import collect_radio_sources
+
+        result = collect_radio_sources(hass, device_registry.async_get(hass),
+                                       entity_registry.async_get(hass))
+        connection.send_result(msg["id"], result)
+    except Exception:
+        _LOGGER.exception("Lecture des appareils Cudy/Shelly impossible")
+        connection.send_error(msg["id"], websocket_api.ERR_UNKNOWN_ERROR,
+                              "Registres des appareils Wi-Fi indisponibles")

@@ -55,7 +55,7 @@ async def main():
     hass=Hass();conn=Conn()
     resources=FakeResources();hass.data['lovelace']=types.SimpleNamespace(resource_mode='storage',resources=resources)
     assert await m.async_setup(hass,{})
-    assert len(hass.registered)==5 and len(hass.static_paths)==1
+    assert len(hass.registered)==6 and len(hass.static_paths)==1
     assert len(resources.entries)==2 and resources.entries[0]['url']=='/hacsfiles/other/file.js'
     assert resources.entries[1]['url'].startswith('/livebox-reseau/livebox-topologie-card.js')
     assert await m.async_setup_entry(hass,None)
@@ -110,6 +110,41 @@ async def main():
     await m.websocket_topology(hass,conn,{'id':25,'type':'livebox_reseau/topology','refresh':True})
     assert topo_api.calls==2, 'Rafraîchissement forcé attendu après 45 secondes'
     assert hass.data['livebox_reseau']['overrides']['mac:AA']['name']=='Point Wi-Fi'
+    # Nouveau WebSocket : utilise bien les registres HA et aucune écriture.
+    fake_devices={'ap':types.SimpleNamespace(connections={('mac','02:00:00:00:01:01')},
+                     name='Cudy Arrière',name_by_user=None,via_device_id=None),
+                  'client':types.SimpleNamespace(connections={('mac','02:00:00:00:01:02')},
+                     name='2.4G WiFi',name_by_user=None,via_device_id='ap'),
+                  'shelly':types.SimpleNamespace(connections={('mac','02:00:00:00:01:02')},
+                     name='Shelly',name_by_user=None,via_device_id=None)}
+    fake_entities={eid:types.SimpleNamespace(platform=platform,device_id=device,entity_id=eid)
+        for eid,platform,device in [
+          ('sensor.ap_lan_ip','cudy_router','ap'),
+          ('sensor.2_4g_wifi_ip_address','cudy_router','client'),
+          ('sensor.2_4g_wifi_signal','cudy_router','client'),
+          ('sensor.shellyplugsg3_test_force_du_signal','shelly','shelly')]}
+    hass.states=types.SimpleNamespace(get=lambda entity: {
+       'sensor.ap_lan_ip':'192.0.2.52',
+       'sensor.2_4g_wifi_ip_address':'192.0.2.53',
+       'sensor.2_4g_wifi_signal':'-62 dBm',
+       'sensor.shellyplugsg3_test_force_du_signal':'-57'
+    }.get(entity) and types.SimpleNamespace(state={
+       'sensor.ap_lan_ip':'192.0.2.52',
+       'sensor.2_4g_wifi_ip_address':'192.0.2.53',
+       'sensor.2_4g_wifi_signal':'-62 dBm',
+       'sensor.shellyplugsg3_test_force_du_signal':'-57'}[entity]))
+    devreg=types.ModuleType('homeassistant.helpers.device_registry')
+    devreg.async_get=lambda hass:types.SimpleNamespace(devices=fake_devices)
+    entreg=types.ModuleType('homeassistant.helpers.entity_registry')
+    entreg.async_get=lambda hass:types.SimpleNamespace(entities=fake_entities)
+    helpers.device_registry=devreg
+    helpers.entity_registry=entreg
+    sys.modules['homeassistant.helpers.device_registry']=devreg
+    sys.modules['homeassistant.helpers.entity_registry']=entreg
+    m.websocket_radio(hass,conn,{'id':33,'type':'livebox_reseau/radio'})
+    assert len(conn.last['access_points'])==1 and len(conn.last['access_points'][0]['clients'])==1
+    assert len(conn.last['shelly_signals'])==1
+    assert conn.last['access_points'][0]['clients'][0]['signal_entity']=='sensor.2_4g_wifi_signal'
     m.websocket_get(hass,conn,{'id':9})
     assert conn.last['overrides']['mac:AA']['name']=='Point Wi-Fi' and conn.last['revision']==4
     print('BACKEND_TESTS_OK: commandes, ressource HA, persistance + diffusion simulées')

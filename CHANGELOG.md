@@ -1,3 +1,15 @@
+## 0.7.8 (développement) — Cudy Router et RSSI Shelly
+
+- Ajoute une commande WebSocket **en lecture seule** `livebox_reseau/radio` qui consulte les registres d'appareils/entités Home Assistant pour les intégrations `cudy_router` et `shelly` ; aucune nouvelle intégration, aucun accès SSH aux points d'accès et aucune écriture réseau.
+- Récupère les clients des Cudy Avant/Arrière depuis les vrais liens `via_device_id` du registre d'appareils, y compris les clients sans `device_tracker` Livebox. Les liaisons et les appareils sont dédupliqués par MAC.
+- Identifie les AP via leur MAC ou leur IP dans l'inventaire Orange ; leur branche CPL/Ethernet reste celle renvoyée par Orange. Si Orange ne connaît pas encore l'AP, l'affiche dans un groupe « branche non identifiée » plutôt que de deviner son port.
+- Ajoute dans la fiche d'un client Cudy **Signal Cudy : −XX dBm**, lu au clic dans le capteur `sensor.*_signal` existant ; conserve les RSSI Linksys des Velop.
+- Ajoute **Signal Shelly : −XX dBm** depuis les capteurs `sensor.shellyplugsg3_*_force_du_signal`, associés par MAC. Les trois prises Shelly beem, IzyPortail et Sunflower **restent sous TP-Link Spare1** ; leur RSSI ne change jamais leur parent ni leur groupe.
+- Une prise visible par Cudy et Shelly (exemple : IzyJardin) présente **les deux mesures distinctes**, sans doublon d'appareil.
+- Actualise les associations Cudy/Shelly une fois par minute et lors d'un clic sur « Actualiser ». Les valeurs RSSI sont lues depuis les états HA au moment d'ouvrir la fiche.
+- Met à jour la version du composant et l'URL de ressource Lovelace (`?v=0.7.8`) pour éviter le cache JavaScript antérieur.
+- Tests : compilation Python et syntaxe JS, moteur de regroupement, endpoint WebSocket simulé, UI Chromium et régressions v0.7.4 à v0.7.7. **Non encore validé sur HAOS réel.**
+
 ## 0.7.7 (développement) — filtre réversible des appareils sans IP
 
 - Ajoute la case **« Afficher sans IP »** à la barre d'outils, **décochée par défaut** : l'utilisateur peut vérifier quels équipements Orange intermittents sont cachés et les réafficher immédiatement, sans nouvelle requête réseau.

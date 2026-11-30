@@ -1,5 +1,5 @@
-/* Livebox Réseau — Topologie dynamique v0.7.7 (affichage sans IP). */
-const LIVEBOX_TOPO_VERSION='0.7.7';
+/* Livebox Réseau — Topologie dynamique v0.7.8 (Cudy + RSSI Shelly). */
+const LIVEBOX_TOPO_VERSION='0.7.8';
 function liveboxReadDevices(hass, inventory = []) {
   if (!hass || !hass.states) return [];
   const trackers = Object.values(hass.states)
@@ -205,6 +205,70 @@ function liveboxLinksysAssociations(devices, hass) {
   return result;
 }
 
+// Association Cudy depuis les relations via_device_id du registre HA : aucun
+// nom de prise ni adresse IP codé en dur. Une MAC reste unique dans la carte.
+function liveboxCudyAssociations(devices, radio) {
+  const links=new Map(), virtual=[], aps=new Set(), conflicted=new Set();
+  if(!Array.isArray(radio?.access_points))return {links,virtual,aps};
+  const all=[...devices];
+  const byMac=new Map(all.map(d=>[liveboxCanonicalMac(d.mac),d]).filter(([m])=>m));
+  function uniqueByIp(ip){
+    if(!ip)return null;
+    const matches=all.filter(d=>d.ip===ip);
+    return matches.length===1?matches[0]:null;
+  }
+  for(const ap of radio.access_points) {
+    const apMac=liveboxCanonicalMac(ap.mac);
+    const ip=String(ap.ip||'').trim();
+    let parent=(apMac&&byMac.get(apMac))||uniqueByIp(ip);
+    if(!parent){
+      // Si Orange ne voit pas encore le point d'accès, on l'affiche dans
+      // une branche *non localisée* : pas de branche Ethernet/CPL supposée.
+      if(!apMac&&!ip)continue;
+      parent={entityId:'cudy-ap:'+String(ap.id||apMac||ip),
+        name:'Cudy '+String(ap.name||'AP1300'),ip,mac:apMac,
+        iface:'',deviceType:'Access Point',connection:'',frequency:'',
+        groupKey:'other:cudy',groupLabel:'Cudy · branche non identifiée',
+        type:'other',online:true,state:'home',source:'cudy'};
+      all.push(parent);virtual.push(parent);
+      if(apMac)byMac.set(apMac,parent);
+    }
+    parent.cudyAccessPoint=true;
+    aps.add(parent.entityId);
+    for(const entry of Array.isArray(ap.clients)?ap.clients:[]) {
+      const mac=liveboxCanonicalMac(entry.mac);
+      if(!mac||mac===liveboxCanonicalMac(parent.mac))continue;
+      let client=byMac.get(mac);
+      if(!client){
+        const name=String(entry.name||'Client Cudy');
+        client={entityId:'cudy-client:'+mac,
+          name,ip:String(entry.ip||''),mac,
+          iface:'',deviceType:'',connection:'wifi',frequency:String(entry.band||''),
+          groupKey:parent.groupKey,groupLabel:parent.groupLabel,type:'wifi',
+          online:true,state:'home',source:'cudy'};
+        all.push(client);virtual.push(client);byMac.set(mac,client);
+      }
+      // Un client annoncé par deux AP n'est pas rattaché arbitrairement.
+      if(conflicted.has(client.entityId))continue;
+      if(links.has(client.entityId)){
+        if(links.get(client.entityId).parentId!==parent.entityId){
+          links.delete(client.entityId);conflicted.add(client.entityId);
+        }
+        continue;
+      }
+      links.set(client.entityId,{parentId:parent.entityId,signalEntity:String(entry.signal_entity||''),
+        band:String(entry.band||''),source:'cudy'});
+    }
+  }
+  return {links,virtual,aps};
+}
+function liveboxSignalValue(hass,entityId){
+  if(!entityId)return '';
+  const raw=String(hass?.states?.[entityId]?.state??'').trim();
+  const match=raw.match(/^(-?\d+(?:[.,]\d+)?)\s*(?:dBm)?$/i);
+  return match?`${Number(match[1].replace(',','.'))} dBm`:'';
+}
+
 // Interface _2.4 / _5 : relation de radio uniquement quand le nom de base
 // correspond à un appareil déjà CLASSÉ HomePlug par Orange.
 function liveboxRadioInfo(name){
@@ -245,17 +309,21 @@ function liveboxCplRadioGroups(nodes, byId) {
 // Les parents proviennent exclusivement d'Orange et des associations Wi-Fi
 // Linksys. Les anciens overrides HAOS restent stockés, mais ne sont pas lus :
 // aucune correction manuelle n'altère la topologie automatique.
-function liveboxTree(devices, _legacyOverrides={}, autoVelop=true, topology=null, autoGarage=true, hass=null) {
+function liveboxTree(devices, _legacyOverrides={}, autoVelop=true, topology=null, autoGarage=true, hass=null, radio=null) {
   const imported=liveboxTopologyParents(devices,topology);
-  const all=[...devices,...imported.virtual];
+  // Clones locaux : ne pas muter les appareils lus par le dashboard.
+  const all=[...devices,...imported.virtual].map(d=>({...d}));
+  const cudy=liveboxCudyAssociations(all,radio);
+  all.push(...cudy.virtual);
   const byId=new Map(all.map(d=>[d.entityId,d]));
+  const shelly=new Map((radio?.shelly_signals||[]).map(x=>[liveboxCanonicalMac(x.mac),x.entity_id]));
   const linksys=autoVelop ? liveboxLinksysAssociations(all,hass) : new Map();
   const groupsAvailable=new Map(all.map(d=>[d.groupKey,d.groupLabel]));
   const groupOf=new Map(all.map(d=>[d.entityId,d.groupKey]));
   const parentFor=new Map();
   for(const d of all) {
-    const rel=imported.links.get(d.entityId),linksysLink=linksys.get(d.entityId);
-    parentFor.set(d.entityId,linksysLink?.parentId||rel?.parentId||null);
+    const rel=imported.links.get(d.entityId),linksysLink=linksys.get(d.entityId),cudyLink=cudy.links.get(d.entityId);
+    parentFor.set(d.entityId,linksysLink?.parentId||cudyLink?.parentId||rel?.parentId||null);
   }
   // Un client Wi-Fi Linksys suit la branche de son Velop même si Orange
   // annonce une autre interface pour le même équipement en mode pont.
@@ -271,16 +339,18 @@ function liveboxTree(devices, _legacyOverrides={}, autoVelop=true, topology=null
   };
   for(const d of all)groupOf.set(d.entityId,resolveGroup(d));
   const nodes=all.map(d=>{
-    const linksysLink=linksys.get(d.entityId),rel=imported.links.get(d.entityId);
+    const linksysLink=linksys.get(d.entityId),cudyLink=cudy.links.get(d.entityId),rel=imported.links.get(d.entityId);
     const role=imported.roles.get(d.entityId)||{};
     const parentId=parentFor.get(d.entityId),groupKey=groupOf.get(d.entityId);
     const src=linksysLink && parentId===linksysLink.parentId?'linksys':
+      cudyLink && parentId===cudyLink.parentId?'cudy':
       rel && parentId===rel.parentId?'children':'interface';
     return {...d,deviceType:d.deviceType||role.deviceType||'',topologyRole:role.kind||d.topologyRole,
       originalName:d.name,groupKey,
       groupLabel:groupsAvailable.get(groupKey)||`Ethernet · ${String(groupKey).slice(4)}`,
-      parentId,link:src==='linksys'?'wifi':src==='children'?rel?.link:d.type,
-      edgeSource:src,linksys:linksysLink||null,children:[]};
+      parentId,link:src==='linksys'||src==='cudy'?'wifi':src==='children'?rel?.link:d.type,
+      edgeSource:src,linksys:linksysLink||null,cudy:src==='cudy'?cudyLink:null,
+      shellySignalEntity:shelly.get(liveboxCanonicalMac(d.mac))||null,children:[]};
   });
   const map=new Map(nodes.map(d=>[d.entityId,d]));
   liveboxCplRadioGroups(nodes,map);
@@ -318,7 +388,7 @@ function liveboxVisibleNodes(node,search='',onlineOnly=false,showWithoutIp=false
   const children=node.children.flatMap(d=>liveboxVisibleNodes(d,search,onlineOnly,showWithoutIp));
   const eligible=showWithoutIp||liveboxHasIp(node);
   const own=eligible&&(!onlineOnly||node.online)&&match;
-  const structural=(liveboxIsHomePlug(node)||liveboxIsVelop(node)||!!node.cplRadioBand);
+  const structural=(liveboxIsHomePlug(node)||liveboxIsVelop(node)||node.cudyAccessPoint||!!node.cplRadioBand);
   if(own||(structural&&children.length))return [{...node,children}];
   // Un nœud ordinaire sans IP (ou filtré) ne doit pas masquer ses enfants.
   return children;
@@ -358,10 +428,11 @@ class LiveboxTopologieCard extends HTMLElement {
     this._updateTimer=null;
     if(this._wsUnsub){this._wsUnsub();this._wsUnsub=null;}
     if(this._topologyTimer){clearInterval(this._topologyTimer);this._topologyTimer=null;}
+    if(this._radioTimer){clearInterval(this._radioTimer);this._radioTimer=null;}
     this._backendStatus='waiting';this._backendPromise=null;
   }
   _init(){
-    this._ready=true;this._devices=[];this._topology=null;this._topologyStatus='waiting';this._backendStatus='waiting';this._query='';
+    this._ready=true;this._devices=[];this._topology=null;this._radio=null;this._topologyStatus='waiting';this._backendStatus='waiting';this._query='';
     this._showOnline=false;this._showWithoutIp=false;this._expanded=null;this._focus=null;this._wireFrame=null;
     if(typeof ResizeObserver!=='undefined'){
       this._resizeObserver=new ResizeObserver(()=>this._queueWireLayout());
@@ -471,7 +542,7 @@ class LiveboxTopologieCard extends HTMLElement {
       <div id="modal-host"></div>
     </ha-card>`;
     const s=this.shadowRoot;
-    s.getElementById('reload-topology').addEventListener('click',()=>this._fetchTopology(true));
+    s.getElementById('reload-topology').addEventListener('click',()=>{this._fetchTopology(true);this._fetchRadio();});
     s.getElementById('copy-topology').addEventListener('click',()=>this._copyTopology());
     s.getElementById('retry-sync').addEventListener('click',()=>{this._backendStatus='waiting';this._backendPromise=null;this._connectBackend();});
     s.getElementById('search').addEventListener('input',e=>{this._query=e.target.value;this._paint();});
@@ -505,8 +576,10 @@ class LiveboxTopologieCard extends HTMLElement {
     this._backendPromise=(async()=>{
       const data=await conn.sendMessagePromise({type:'livebox_reseau/get'});
       if(!this.isConnected)return;
-      this._backendStatus='ready';this._fetchTopology();
-      if(!this._topologyTimer)this._topologyTimer=setInterval(()=>{if(this.isConnected)this._fetchTopology();},900000);this._backendError='';this._showSync();this._paint();
+      this._backendStatus='ready';this._fetchTopology();this._fetchRadio();
+      if(!this._topologyTimer)this._topologyTimer=setInterval(()=>{if(this.isConnected)this._fetchTopology();},900000);
+      if(!this._radioTimer)this._radioTimer=setInterval(()=>{if(this.isConnected)this._fetchRadio();},60000);
+      this._backendError='';this._showSync();this._paint();
     })().catch(err=>{this._backendStatus='error';this._backendError=String(err?.message||err);this._showSync();}).finally(()=>{this._backendPromise=null;});
   }
   async _fetchTopology(force=false){
@@ -517,6 +590,14 @@ class LiveboxTopologieCard extends HTMLElement {
       .catch(error=>{this._topologyStatus='error';this._topologyError=String(error?.message||error);this._showTopologyState();})
       .finally(()=>{this._topologyPromise=null;});
     return this._topologyPromise;
+  }
+  async _fetchRadio(){
+    if(this._radioPromise||!this._hass?.connection||!this.isConnected)return;
+    this._radioPromise=this._hass.connection.sendMessagePromise({type:'livebox_reseau/radio'})
+      .then(data=>{if(!this.isConnected)return;this._radio=data;this._paint();})
+      .catch(error=>{console.warn('Livebox Réseau : données Cudy/Shelly indisponibles',error);})
+      .finally(()=>{this._radioPromise=null;});
+    return this._radioPromise;
   }
   _showTopologyState(){
     const el=this.shadowRoot?.getElementById('topology-state');if(!el)return;
@@ -542,7 +623,7 @@ class LiveboxTopologieCard extends HTMLElement {
     this._buttons(dialog,[['Copier',async()=>{try{await navigator.clipboard.writeText(payload);info.textContent='Diagnostic copié.';}catch(_){field.select();info.textContent='Copie le texte sélectionné avec Ctrl+C.';}},true],['Fermer',close,false]]);
   }
   _getGroups(){
-    return liveboxTree(this._devices,{},true,this._topology,true,this._hass);
+    return liveboxTree(this._devices,{},true,this._topology,true,this._hass,this._radio);
   }
 
   _filterTree(){
@@ -713,7 +794,7 @@ class LiveboxTopologieCard extends HTMLElement {
   }
   _nodeMedium(d){
     if(d.cplRadioBand || liveboxIsHomePlug(d) || d.link==='cpl')return 'cpl';
-    if(liveboxIsVelop(d) || d.link==='wifi'||d.type==='wifi')return 'wifi';
+    if(liveboxIsVelop(d) || d.cudyAccessPoint || d.link==='wifi'||d.type==='wifi')return 'wifi';
     return 'ethernet';
   }
   _descendants(d){
@@ -735,8 +816,8 @@ class LiveboxTopologieCard extends HTMLElement {
   _renderLeaf(d){
     if(!this._showWithoutIp&&!liveboxHasIp(d))throw new Error('Bulle sans IP : le filtre visuel doit être appliqué avant le rendu');
     const medium=this._nodeMedium(d);
-    const btn=document.createElement('button');btn.type='button';btn.className='node-pill'+(medium==='cpl'?' is-cpl':medium==='wifi'&&liveboxIsVelop(d)?' is-wifi':'');btn.dataset.entity=d.entityId;
-    btn.title=[d.name,d.ip,d.edgeSource==='linksys'?'Client Wi-Fi confirmé par Linksys':d.edgeSource==='children'?'Parent déclaré par la Livebox':'Interface déclarée'].filter(Boolean).join(' · ');
+    const btn=document.createElement('button');btn.type='button';btn.className='node-pill'+(medium==='cpl'?' is-cpl':medium==='wifi'&&(liveboxIsVelop(d)||d.cudyAccessPoint)?' is-wifi':'');btn.dataset.entity=d.entityId;
+    btn.title=[d.name,d.ip,d.edgeSource==='linksys'?'Client Wi-Fi confirmé par Linksys':d.edgeSource==='cudy'?'Client Wi-Fi confirmé par Cudy':d.edgeSource==='children'?'Parent déclaré par la Livebox':'Interface déclarée'].filter(Boolean).join(' · ');
     const ico=document.createElement('span');ico.className='ico';
     ico.textContent=medium==='cpl'?'♧':medium==='wifi'?'◉':d.topologyRole==='switch'?'▦':'▣';
     const names=document.createElement('span');names.className='names';
@@ -753,6 +834,7 @@ class LiveboxTopologieCard extends HTMLElement {
     const medium=this._nodeMedium(d);
     const isCplWifi=!!d.cplRadioBand;
     const isVelop=liveboxIsVelop(d);
+    const isCudy=!!d.cudyAccessPoint;
     const hideMain=!this._showWithoutIp&&!liveboxHasIp(d);
     // Un CPL traversant vers d'autres CPL conserve ses liens directs.
     // Dès qu'il dessert un équipement ordinaire (Cudy, prise, téléphone…),
@@ -768,12 +850,12 @@ class LiveboxTopologieCard extends HTMLElement {
       const label=document.createElement('div');label.className='cluster-label';
       const labelIcon=document.createElement('span');labelIcon.className='label-icon';labelIcon.textContent=isCplWifi?'♧':medium==='wifi'?'◉':'▦';
       const heading=document.createElement('span');
-      heading.textContent=isCplWifi?`Réseau Wi-Fi CPL – ${d.name} · ${d.cplRadioBand} GHz`:d.cplWifiGroup?`Réseau Wi-Fi CPL – ${d.name}`:isVelop?'Réseau Wi-Fi – '+d.name:medium==='wifi'?'Réseau Wi-Fi':medium==='cpl'?'Équipements derrière CPL – '+d.name:'Équipements reliés';
+      heading.textContent=isCplWifi?`Réseau Wi-Fi CPL – ${d.name} · ${d.cplRadioBand} GHz`:d.cplWifiGroup?`Réseau Wi-Fi CPL – ${d.name}`:(isVelop||isCudy)?'Réseau Wi-Fi – '+d.name:medium==='wifi'?'Réseau Wi-Fi':medium==='cpl'?'Équipements derrière CPL – '+d.name:'Équipements reliés';
       const clientCount=descendants.filter(n=>(this._showWithoutIp||liveboxHasIp(n))&&(!d.cplWifiGroup||!n.cplRadioBand)).length;
       const count=document.createElement('span');count.className='cluster-count';count.textContent=`(${clientCount} appareil${clientCount===1?'':'s'})`;
       label.append(labelIcon,heading,count);children.appendChild(label);
     }
-    if(isCplWifi || isVelop || (medium==='wifi' && !d.cplWifiGroup)){
+    if(isCplWifi || isVelop || isCudy || (medium==='wifi' && !d.cplWifiGroup)){
       // Un groupe représente des clients du même parent, PAS une chaîne de
       // connexions successives entre les appareils.
       const tiles=document.createElement('div');tiles.className='tiles';
@@ -788,8 +870,15 @@ class LiveboxTopologieCard extends HTMLElement {
   _select(device){
     this._selected=device;const el=this.shadowRoot.getElementById('detail');el.replaceChildren();el.classList.add('visible');
     const info=document.createElement('div');info.className='detail-info';const name=document.createElement('strong');name.textContent=device.name;
-    const sub=document.createElement('small');sub.textContent=[device.ip,device.mac,device.deviceType,
-      device.link,device.linksys?.band,device.linksys?.rssi!=null?`${device.linksys.rssi} dBm`:'',
+    const sub=document.createElement('small');
+    const signals=[];
+    if(device.linksys?.rssi!=null)signals.push(`Signal Linksys : ${device.linksys.rssi} dBm`);
+    const cudySignal=liveboxSignalValue(this._hass,device.cudy?.signalEntity);
+    if(cudySignal)signals.push(`Signal Cudy : ${cudySignal}`);
+    const shellySignal=liveboxSignalValue(this._hass,device.shellySignalEntity);
+    if(shellySignal)signals.push(`Signal Shelly : ${shellySignal}`);
+    sub.textContent=[device.ip,device.mac,device.deviceType,
+      device.link,device.cudy?.band||device.linksys?.band,...signals,
       device.online?'En ligne':'Hors ligne'].filter(Boolean).join(' · ');
     info.append(name,sub);const buttons=document.createElement('div');buttons.className='detail-actions';
     const more=document.createElement('button');more.className='btn';more.textContent='Fiche HA';more.disabled=!device.entityId.startsWith('device_tracker.');more.title=more.disabled?'Tracker désactivé ou nœud Livebox sans entité':'Ouvrir dans Home Assistant';more.addEventListener('click',()=>this.dispatchEvent(new CustomEvent('hass-more-info',{bubbles:true,composed:true,detail:{entityId:device.entityId}})));

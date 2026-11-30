@@ -2,9 +2,9 @@
 
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-int%C3%A9gration%20personnalis%C3%A9e-41BDF5)](https://www.home-assistant.io/)
 [![HACS](https://img.shields.io/badge/HACS-d%C3%A9p%C3%B4t%20personnalis%C3%A9-41BDF5)](https://www.hacs.xyz/)
-![Version](https://img.shields.io/badge/version-v0.7.7-blue)
+![Version](https://img.shields.io/badge/version-v0.7.8-blue)
 
-**Version 0.7.7 de développement : affichage réversible des appareils sans IP.** La case **« Afficher sans IP »**, décochée par défaut, permet de réafficher instantanément les nœuds sans adresse IP pour contrôler le regroupement. Les groupes CPL/Velop restent calculés depuis la topologie complète, même quand les bulles de leurs parents sans IP sont invisibles. Le regroupement CPL v0.7.5 a été confirmé sur une Livebox 7 réelle le 27 novembre 2026. **Le nouveau filtre v0.7.7 n'a pas encore été testé sur cette Livebox réelle.**
+**Version 0.7.8 de développement : ajout des deux points d'accès Cudy et des signaux Wi-Fi Cudy/Shelly.** La topologie Orange/Linksys et le filtre réversible « Afficher sans IP » de la v0.7.7 sont conservés. Les prises Shelly situées derrière TP-Link Spare1 restent à leur place : leurs capteurs servent uniquement au RSSI dans la fiche. **Ce correctif n'a pas encore été testé sur l'installation Home Assistant réelle.**
 
 Carte Lovelace affichant les ports de la Livebox, les équipements reliés et la hiérarchie des connexions. Les relations sont entièrement automatiques : pas de déplacement manuel des appareils. Les anciens réglages enregistrés dans `.storage/livebox_reseau_map` restent sur disque, mais **ne modifient plus la topologie**. Les options de la carte ne concernent que son titre et les libellés de routeur.
 
@@ -20,9 +20,11 @@ Carte Lovelace affichant les ports de la Livebox, les équipements reliés et la
 
 - **Obligatoire :** [Orange Livebox pour Home Assistant (`cyr-ius/hass-livebox-component`)](https://github.com/cyr-ius/hass-livebox-component), installée et configurée. L'API interne `TopologyDiagnostics` doit être accessible.
 - **Facultative, mais recommandée pour les Velop :** [Linksys Velop (`uvjim/linksys_velop`)](https://github.com/uvjim/linksys_velop). Elle fournit les vrais clients Wi-Fi par nœud dans les capteurs `Connected Devices`.
+- **Facultative, pour les clients Cudy :** intégration **Cudy Router** (`cudy_router`) configurée et remontant les capteurs d'IP et de signal des clients.
+- **Facultative, pour les prises Shelly :** intégration officielle **Shelly** et ses capteurs « Force du signal ».
 - **Inutiles pour cette version :** HomePlug AV, TP-Link WPA Powerline, accès administrateur aux CPL ou configuration cloud.
 
-## Fonctionnement de la v0.7.7
+## Fonctionnement de la v0.7.8
 
 ### 1. Topologie Orange — source principale
 
@@ -69,11 +71,21 @@ Seules les entrées Linksys `type: wireless` sont reconnues comme clients Wi-Fi 
 
 **Limite :** si le capteur Linksys est renommé, absent ou ne fournit pas les clients, les associations Wi-Fi ne peuvent pas être garanties automatiquement. On conserve alors les relations `Children` de la Livebox sans appliquer de corrections manuelles.
 
-### 4. Trackers désactivés
+### 4. Clients Cudy — source Cudy Router
+
+Le composant Python interroge **en lecture seule** les registres HA pour retrouver les relations réelles `via_device_id` des clients vers les points d'accès Cudy. Il résout les deux points d'accès par **MAC ou IP**, les associe aux appareils déjà vus par Orange, puis relie chaque client par **MAC** en évitant les doublons. Les clients non présents dans les trackers Orange restent visibles si Cudy fournit leur IP et leur capteur de signal.
+
+La **branche physique CPL/Ethernet est toujours celle d'Orange** : si l'AP n'y est pas retrouvé, sa bulle est affichée dans « Cudy · branche non identifiée » sans inventer une connexion. La mesure de puissance du client est lue depuis son capteur `sensor.*_signal` Cudy lors d'un clic : `Signal Cudy : -62 dBm`. Les valeurs sont rafraîchies dans Home Assistant et les associations recalculées toutes les 60 secondes.
+
+### 5. RSSI des prises Shelly — sans déplacement
+
+Les capteurs Shelly `sensor.shellyplugsg3_*_force_du_signal` sont rapprochés des appareils déjà affichés par **MAC**. La fiche de la prise affiche par exemple `Signal Shelly : -18 dBm`. **Ce mécanisme ne modifie aucun parent ni aucun groupe.** Shelly beem, Shelly IzyPortail et Shelly Sunflower restent derrière TP-Link Spare1 ; Shelly IzyJardin peut afficher à la fois son signal Shelly et celui mesuré par Cudy Arrière.
+
+### 6. Trackers désactivés
 
 L'intégration lit également l'inventaire déjà présent dans le coordinateur de l'intégration Orange. Les nouveaux appareils peuvent donc être affichés **même si leur `device_tracker` est désactivé dans Home Assistant**, dès lors qu'ils sont connus d'Orange et identifiables par MAC. L'inventaire transmis au navigateur se limite au nom, MAC, IP, type, interface et état actif ; aucun mot de passe ou donnée d'authentification.
 
-### 5. Masquer ou afficher les appareils sans IP
+### 7. Masquer ou afficher les appareils sans IP
 
 La barre d'outils propose deux filtres indépendants : **« En ligne »** et **« Afficher sans IP »**.
 
@@ -86,11 +98,12 @@ La barre d'outils propose deux filtres indépendants : **« En ligne »** et **�
 
 La case est un contrôle d'affichage local à la carte ; son état revient à **décoché après rechargement complet de la page**. Aucune modification du stockage HAOS ou du mapping n'est nécessaire.
 
-### 6. Rafraîchissement, confidentialité, synchronisation
+### 8. Rafraîchissement, confidentialité, synchronisation
 
 - Cache partagé du diagnostic Orange pendant 15 minutes pour éviter de surcharger la Livebox.
 - Bouton **Actualiser** : demande une lecture forcée, limitée côté serveur à **une fois toutes les 45 secondes**.
 - Les données Linksys viennent des états Home Assistant existants et ne nécessitent pas de requête réseau supplémentaire depuis la carte.
+- Les associations Cudy/Shelly sont lues en WebSocket depuis les registres HA toutes les **60 secondes** et au clic sur « Actualiser » ; la carte ne commande aucun équipement. Le RSSI actuel est lu dans `hass.states` au moment d'ouvrir la fiche.
 - Diagnostic exportable **sans MAC ni adresses IP** (mais il conserve les noms, donc à vérifier avant partage public).
 - Aucun mapping manuel : la fiche appareil contient uniquement « Fiche HA » et le bouton de fermeture. Les anciens `overrides` HAOS sont préservés pour compatibilité, mais ignorés par la carte.
 - Aucun changement au recorder, à MariaDB, aux équipements réseau ou à la politique de purge de Home Assistant.
@@ -98,9 +111,9 @@ La case est un contrôle d'affichage local à la carte ; son état revient à **
 ## Installation avec HACS
 
 1. Ajouter le dépôt GitHub `https://github.com/Stitchou/livebox-reseau` comme **intégration** personnalisée dans HACS si ce n'est pas déjà fait.
-2. Installer ou mettre à jour vers **v0.7.7** dans HACS après publication éventuelle de la release GitHub. En installation manuelle, copier le dossier `custom_components/livebox_reseau` vers `/config/custom_components/livebox_reseau` sans désinstaller l’intégration.
+2. **Pour le ZIP de développement v0.7.8** (non encore publié sur GitHub) : copier son dossier `custom_components/livebox_reseau` dans `/config/custom_components/livebox_reseau` en remplaçant les fichiers existants, **sans désinstaller** l'intégration. HACS ne peut installer cette version que si elle est ensuite publiée dans ton dépôt GitHub.
 3. Redémarrer uniquement **Home Assistant Core** pour recharger le code Python.
-4. Vérifier l'URL de la ressource Lovelace : `/livebox-reseau/livebox-topologie-card.js?v=0.7.7`.
+4. Vérifier l'URL de la ressource Lovelace : `/livebox-reseau/livebox-topologie-card.js?v=0.7.8` (mise à jour automatique en mode stockage, sinon corriger la ressource manuelle).
 5. Recharger le navigateur (`Ctrl + Maj + R`) si l'ancienne carte est encore dans le cache.
 
 Les mises à jour ne suppriment pas `.storage/livebox_reseau_map`. Une sauvegarde Home Assistant reste recommandée avant toute mise à jour.
@@ -115,6 +128,8 @@ pytest -q tests/test_topology.py tests/test_backend.py
 node --check custom_components/livebox_reseau/frontend/livebox-topologie-card.js
 node tests/test_v074_dynamic.cjs
 node tests/test_grid_options.cjs
+node tests/test_v078_radio.cjs
+pytest -q tests/test_v078_radio.py tests/test_v078_ui.py
 python tests/test_v074_ui.py
 python tests/test_v075_ui.py        # Nécessite Playwright + Chromium
 python tests/test_v076_ui.py        # Teste la fiche sans mapping manuel
@@ -123,7 +138,7 @@ python tests/test_v077_no_ip.py     # Masqué -> affiché -> masqué, sur PC et 
 
 Les scénarios de test comprennent : trois HomePlug au même niveau, nouveau CPL de nom neutre, Cudy et trois appareils frères sous le même CPL avec cadre violet, absence de faux rattachement au Cudy, deux radios distinctes, déplacement ETH, clients Linksys Wi-Fi vs wired, conflit entre deux Velop, inventaire sans tracker et affichage mobile 375 px.
 
-**Non vérifié :** comportement du nouveau filtre v0.7.7 sur ton HAOS réel ; les simulations vérifient les bulles invisibles, les liens conservés et la réversibilité de la case. Le modèle d'attribution par fréquence reste limité par les détails réellement remontés dans `Children`.
+**Non vérifié :** fonctionnement de la v0.7.8 sur ton HAOS réel (association effective des deux AP Cudy et des Shelly avec tes données). Les tests utilisent des jeux de données fictifs, dont un navigateur Chromium, et vérifient la conservation des parents Spare1. Le modèle d'attribution par fréquence des CPL reste limité par les détails réellement remontés dans `Children`.
 
 ## Documentation complémentaire
 

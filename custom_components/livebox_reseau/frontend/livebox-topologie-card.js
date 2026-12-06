@@ -1,5 +1,5 @@
-/* Livebox Réseau — Topologie dynamique v0.7.8 (Cudy + RSSI Shelly). */
-const LIVEBOX_TOPO_VERSION='0.7.8';
+/* Livebox Réseau — Topologie dynamique v0.8.0 (Métro + Classique + fiche modale). */
+const LIVEBOX_TOPO_VERSION='0.8.0';
 function liveboxReadDevices(hass, inventory = []) {
   if (!hass || !hass.states) return [];
   const trackers = Object.values(hass.states)
@@ -409,7 +409,9 @@ class LiveboxTopologieCard extends HTMLElement {
   getCardSize(){return 9;}
   setConfig(config){
     if(!config || (config.type && config.type!=='custom:livebox-topologie-card'))throw Error('Configuration invalide pour Livebox Topologie');
+    const previousDefault=this._config?.view;
     this._config=config;
+    if(!this._view || previousDefault!==config.view)this._view=config.view==='classic'?'classic':'metro';
     if(!this.shadowRoot)this.attachShadow({mode:'open'});
     if(!this._ready)this._init();
     this._signature='';this._readData();this._connectBackend();
@@ -423,6 +425,7 @@ class LiveboxTopologieCard extends HTMLElement {
   connectedCallback(){if(this._ready){this._resizeObserver?.observe(this);this._connectBackend();this._readData();}}
   disconnectedCallback(){
     this._resizeObserver?.disconnect();
+    const detail=this.shadowRoot?.getElementById('detail');if(detail?.open)detail.close();
     if(this._wireFrame!==null){cancelAnimationFrame(this._wireFrame);this._wireFrame=null;}
     if(this._updateTimer)clearTimeout(this._updateTimer);
     this._updateTimer=null;
@@ -433,7 +436,7 @@ class LiveboxTopologieCard extends HTMLElement {
   }
   _init(){
     this._ready=true;this._devices=[];this._topology=null;this._radio=null;this._topologyStatus='waiting';this._backendStatus='waiting';this._query='';
-    this._showOnline=false;this._showWithoutIp=false;this._expanded=null;this._focus=null;this._wireFrame=null;
+    this._showOnline=false;this._showWithoutIp=false;this._expanded=null;this._focus=null;this._wireFrame=null;this._metroCollapsed=new Set();
     if(typeof ResizeObserver!=='undefined'){
       this._resizeObserver=new ResizeObserver(()=>this._queueWireLayout());
       if(this.isConnected)this._resizeObserver.observe(this);
@@ -530,25 +533,59 @@ class LiveboxTopologieCard extends HTMLElement {
         .direct-tiles,.tiles{grid-template-columns:repeat(auto-fill,minmax(min(100%,135px),1fr));gap:6px}.node-pill{min-height:42px;padding:6px}
         .cluster-children{padding:8px}.forest{gap:7px}
       }
+
+      [hidden]{display:none!important}
+      .view-switch{display:inline-flex;gap:3px;flex-wrap:wrap}.view-switch button[aria-pressed=true]{color:var(--primary-color);border-color:var(--primary-color)}
+      .metro-map{container-type:inline-size;min-width:0;padding:16px 12px;--m-row:34px;--m-port:46px}
+      .metro-root{position:relative;width:max-content;max-width:100%;margin:auto;border:1px solid var(--lb-blue);background:color-mix(in srgb,var(--lb-blue) 6%,var(--card-background-color));border-radius:8px;padding:8px 20px;color:var(--lb-blue);text-align:left}
+      .metro-root b{display:block;font-size:15px;overflow-wrap:anywhere}.metro-root small{color:var(--secondary-text-color);font-size:11px}
+      .metro-root:not(.empty):after{content:'';position:absolute;top:100%;height:24px;width:2px;left:50%;background:var(--lb-blue)}
+      .metro-ports{display:grid;grid-template-columns:var(--metro-columns);gap:14px;padding-top:48px;align-items:start;min-width:0}
+      .metro-port{position:relative;min-width:0;--tone:var(--lb-blue)}
+      .metro-port:before{content:'';position:absolute;top:-25px;height:25px;width:2px;left:50%;background:var(--lb-blue)}
+      .metro-port:after{content:'';position:absolute;top:-25px;height:2px;left:-7px;right:-7px;background:var(--lb-blue)}
+      .metro-port:first-child:after{left:50%}.metro-port:last-child:after{right:50%}
+      .metro-row{display:flex;align-items:center;gap:5px;min-height:var(--m-row);min-width:0;padding:3px 4px;border-bottom:1px solid color-mix(in srgb,var(--primary-text-color) 7%,transparent);position:relative}
+      .metro-row:hover{background:color-mix(in srgb,var(--primary-text-color) 5%,transparent)}
+      .metro-station{display:flex;align-items:center;gap:7px;flex:1;min-width:0;text-align:left;background:none;border:0;padding:0;color:inherit;min-height:24px}
+      .metro-name{display:block;font-size:12px;line-height:1.25;font-weight:550;overflow-wrap:anywhere}.metro-meta{display:block;color:var(--secondary-text-color);font-size:10px;line-height:1.2;overflow-wrap:anywhere;margin-top:2px}
+      .metro-text{min-width:0;flex:1}.metro-stop{width:9px;height:9px;flex:0 0 9px;border:2px solid var(--tone);border-radius:50%;background:var(--card-background-color);position:relative;z-index:1}.metro-state{width:6px;height:6px;flex:0 0 6px;border-radius:50%;background:var(--secondary-text-color)}.metro-state.on{background:var(--success-color,#39cf64)}
+      .metro-port>.metro-row{min-height:var(--m-port);border:1px solid color-mix(in srgb,var(--lb-blue) 55%,transparent);border-radius:7px;background:color-mix(in srgb,var(--lb-blue) 5%,transparent);color:var(--lb-blue);padding:5px 8px}.metro-port>.metro-row .metro-stop{border-radius:2px}.metro-port>.metro-row .metro-name{font-weight:700;font-size:13px}
+      .metro-list{list-style:none;padding:2px 0 0 9px;margin:0;min-width:0}.metro-list>li{position:relative;padding-left:9px;min-width:0;--joint:calc(var(--m-row) / 2)}
+      .metro-list>li:before{content:'';position:absolute;left:0;top:0;bottom:0;border-left:1.5px solid var(--incoming)}.metro-list>li:last-child:before{height:var(--joint);bottom:auto}.metro-list>li:after{content:'';position:absolute;left:0;top:var(--joint);width:15px;border-top:1.5px solid var(--incoming);pointer-events:none}
+      .metro-parent>.metro-row{color:var(--tone);background:color-mix(in srgb,var(--tone) 4%,transparent);border-bottom-color:color-mix(in srgb,var(--tone) 25%,transparent)}.metro-parent>.metro-row .metro-stop{background:var(--tone)}
+      .metro-toggle{border:0;background:none;color:var(--tone);font-size:17px;padding:2px 4px;min-width:24px;min-height:24px;flex:none;border-radius:4px}
+      .metro-empty{padding:10px;color:var(--secondary-text-color);font-size:12px}
+      @container (max-width:1099px){.metro-root{width:100%;margin:0;padding:10px 14px}.metro-root:not(.empty):after{left:17px;height:25px}.metro-ports{display:block;padding:13px 0 0 17px;--m-row:44px;--m-port:48px}.metro-port{padding:0 0 12px 17px}.metro-port:before{top:0;bottom:0;left:0;height:auto}.metro-port:last-child:before{height:24px;bottom:auto}.metro-port:after,.metro-port:first-child:after,.metro-port:last-child:after{left:0;right:auto;top:24px;width:17px;height:2px}.metro-name{font-size:14px}.metro-meta{font-size:12px}.metro-station{min-height:34px}.metro-toggle{min-width:36px;min-height:36px}.metro-list{padding-left:6px}.metro-list>li{padding-left:8px}}
+      @container (min-width:1100px){.metro-ports{--m-row:30px}.metro-list .metro-row{padding:2px 4px}}
+      @container (min-width:1500px){.metro-client .metro-text{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}.metro-client .metro-meta{margin-top:0}}
+      dialog.device-dialog{position:fixed;inset:0;margin:auto;width:min(440px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;border:1px solid var(--divider-color);border-radius:14px;background:var(--card-background-color,#252525);color:var(--primary-text-color,#eee);padding:18px;box-shadow:0 16px 55px #0006;overscroll-behavior:contain}
+      dialog.device-dialog::backdrop{background:#0009}.device-dialog:not([open]){display:none}.device-dialog .device-heading{display:flex;align-items:flex-start;gap:10px;justify-content:space-between}.device-dialog h3{margin:0;font-size:18px;overflow-wrap:anywhere}.device-dialog .device-status{font-size:12px;margin:6px 0 12px;color:var(--secondary-text-color)}.device-dialog .device-status.on{color:var(--success-color,#39cf64)}
+      .device-fields{margin:0;border-top:1px solid var(--divider-color);border-bottom:1px solid var(--divider-color);padding:8px 0}.device-field{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:7px 0;font-size:13px}.device-field dt{color:var(--secondary-text-color);flex:0 1 43%}.device-field dd{margin:0;text-align:right;overflow-wrap:anywhere;min-width:0;flex:1}.device-dialog .detail-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}.device-dialog .btn:disabled{opacity:.5;cursor:default}
     </style>
     <ha-card>
       <header class="head"><div><h2 id="title">Mon réseau Livebox</h2><div id="summary" class="sub"></div></div><span class="badge" id="sync">Connexion à HA…</span></header>
       <div class="sync-error" id="sync-error" role="status"><span id="sync-error-text">Enregistrement indisponible</span><button class="btn" id="retry-sync">Réessayer</button></div>
-      <nav class="tools"><button class="btn" id="expand-all">⊞ Tout déployer</button><button class="btn" id="collapse-all">⊟ Tout replier</button><button class="btn" id="reload-topology" type="button">↻ Actualiser</button><button class="btn" id="copy-topology" type="button">⧉ Diagnostic</button><input type="search" id="search" placeholder="Rechercher un appareil, une IP…" aria-label="Rechercher"><label class="toggle"><input type="checkbox" id="online">En ligne</label><label class="toggle" title="Afficher aussi les appareils sans adresse IP, sans modifier la topologie"><input type="checkbox" id="show-without-ip">Afficher sans IP</label></nav>
+      <nav class="tools"><div class="view-switch" role="group" aria-label="Vue réseau"><button class="btn" id="view-metro" type="button">Métro</button><button class="btn" id="view-classic" type="button">Classique</button></div><button class="btn" id="expand-all">⊞ Tout déployer</button><button class="btn" id="collapse-all">⊟ Tout replier</button><button class="btn" id="reload-topology" type="button">↻ Actualiser</button><button class="btn" id="copy-topology" type="button">⧉ Diagnostic</button><input type="search" id="search" placeholder="Rechercher un appareil, une IP…" aria-label="Rechercher"><label class="toggle"><input type="checkbox" id="online">En ligne</label><label class="toggle" title="Afficher aussi les appareils sans adresse IP, sans modifier la topologie"><input type="checkbox" id="show-without-ip">Afficher sans IP</label></nav>
       <p class="tip" id="topology-state">Topologie : connexion à la Livebox…</p>
-      <div class="map" role="region" aria-label="Topologie Livebox"><div class="network"><svg id="network-wires" class="network-wires" aria-hidden="true" focusable="false"></svg><div class="router-wrap" id="router-wrap"></div><div class="branches" id="branches"></div></div></div>
-      <div class="detail" id="detail"></div>
+      <div class="map" id="classic-map" role="region" aria-label="Topologie Livebox"><div class="network"><svg id="network-wires" class="network-wires" aria-hidden="true" focusable="false"></svg><div class="router-wrap" id="router-wrap"></div><div class="branches" id="branches"></div></div></div>
+      <div class="map metro-map" id="metro-map" role="region" aria-label="Topologie métro" hidden></div>
+      <dialog class="device-dialog" id="detail" aria-labelledby="device-title"></dialog>
       <div class="legend"><span><i></i> Interface Livebox</span><span><i class="wifi"></i> Regroupement Wi-Fi</span><span><i class="cpl"></i> Groupe CPL</span><span><i class="other"></i> Lien à confirmer</span></div>
       <div id="modal-host"></div>
     </ha-card>`;
     const s=this.shadowRoot;
+    for(const mode of ['metro','classic'])s.getElementById('view-'+mode).addEventListener('click',()=>{this._view=mode;this._paint();});
+    const detail=s.getElementById('detail');
+    detail.addEventListener('click',e=>{if(e.target===detail){const r=detail.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)detail.close();}});
+    detail.addEventListener('close',()=>{this._selected=null;});
     s.getElementById('reload-topology').addEventListener('click',()=>{this._fetchTopology(true);this._fetchRadio();});
     s.getElementById('copy-topology').addEventListener('click',()=>this._copyTopology());
     s.getElementById('retry-sync').addEventListener('click',()=>{this._backendStatus='waiting';this._backendPromise=null;this._connectBackend();});
     s.getElementById('search').addEventListener('input',e=>{this._query=e.target.value;this._paint();});
     s.getElementById('online').addEventListener('change',e=>{this._showOnline=e.target.checked;this._paint();});
     s.getElementById('show-without-ip').addEventListener('change',e=>{this._showWithoutIp=e.target.checked;this._paint();});
-    s.getElementById('expand-all').addEventListener('click',()=>{this._expanded=new Set(this._getGroups().map(g=>g.key));this._paint();});
+    s.getElementById('expand-all').addEventListener('click',()=>{this._expanded=new Set(this._getGroups().map(g=>g.key));this._metroCollapsed.clear();this._paint();});
     s.getElementById('collapse-all').addEventListener('click',()=>{this._expanded=new Set();this._paint();});
   }
   _readData(){if(!this._hass)return;const list=liveboxReadDevices(this._hass,this._topology?.devices);const sign=JSON.stringify(list);if(sign===this._signature)return;this._signature=sign;this._devices=list;this._paint();}
@@ -644,6 +681,11 @@ class LiveboxTopologieCard extends HTMLElement {
       // Sur PC, vue complète dès le départ. Sur mobile, sections réduites pour la lecture.
       this._expanded=new Set((this.clientWidth || window.innerWidth)>650?groups.map(g=>g.key):[]);
     }
+    const metro=this._view!=='classic';
+    s.getElementById('metro-map').hidden=!metro;s.getElementById('classic-map').hidden=metro;
+    for(const mode of ['metro','classic'])s.getElementById('view-'+mode).setAttribute('aria-pressed',String((mode==='metro')===metro));
+    if(metro){s.getElementById('branches').replaceChildren();this._paintMetro(groups,config);return;}
+    s.getElementById('metro-map').replaceChildren();
     const r=s.getElementById('router-wrap');r.replaceChildren();
     const router=document.createElement('div');router.className='router';
     const name=document.createElement('div');name.className='title';name.textContent='◈  '+(config.router_name||'Livebox 7');
@@ -679,7 +721,7 @@ class LiveboxTopologieCard extends HTMLElement {
   // Cela empêche la ligne verticale de dépasser ETH0 / ETH4 lorsque les
   // sous-branches changent de taille et préserve les raccords arrondis.
   _queueWireLayout(){
-    if(!this.isConnected || this._wireFrame!==null)return;
+    if(this._view!=='classic'||!this.isConnected || this._wireFrame!==null)return;
     this._wireFrame=requestAnimationFrame(()=>{
       this._wireFrame=null;
       if(this.isConnected)this._drawWires();
@@ -792,6 +834,37 @@ class LiveboxTopologieCard extends HTMLElement {
       else smooth(a,b,color);
     });
   }
+  _paintMetro(groups,config){
+    const map=this.shadowRoot.getElementById('metro-map');map.replaceChildren();
+    const make=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
+    const tone=m=>m==='cpl'?'var(--lb-purple)':m==='wifi'?'var(--lb-green)':'var(--lb-blue)';
+    const router=make('div','metro-root'+(!groups.length?' empty':''));router.append(make('b','', '◈  '+(config.router_name||'Livebox 7')),make('small','',config.router_ip||'192.168.1.1'));map.append(router);
+    if(!groups.length){map.append(make('p','metro-empty','Aucun appareil correspondant.'));return;}
+    const ports=make('div','metro-ports');
+    // Les colonnes suivent le nombre de clients, sans supposer de ports fixes.
+    ports.style.setProperty('--metro-columns',groups.map(g=>`minmax(0,${Math.min(1.7,.75+g.roots.reduce((a,n)=>a+this._count(n),0)*.05)}fr)`).join(' '));
+    const force=!!this._query.trim();
+    const row=(name,meta,device,expand,expanded)=>{
+      const r=make('div','metro-row'),station=make('button','metro-station');station.type='button';
+      const text=make('span','metro-text');text.append(make('span','metro-name',name));if(meta)text.append(make('span','metro-meta',meta));
+      station.append(make('span','metro-stop'),text);if(device){station.dataset.entity=device.entityId;station.append(make('span','metro-state'+(device.online?' on':'')));station.addEventListener('click',()=>this._select(device));}else if(expand){station.addEventListener('click',expand);station.setAttribute('aria-expanded',String(expanded));}
+      r.append(station);if(expand){const b=make('button','metro-toggle',expanded?'−':'+');b.type='button';b.setAttribute('aria-label',(expanded?'Replier ':'Déplier ')+name);b.setAttribute('aria-expanded',String(expanded));b.addEventListener('click',expand);r.append(b);}return r;
+    };
+    const list=(nodes,incoming)=>{const ul=make('ul','metro-list');ul.style.setProperty('--incoming',incoming);for(const d of nodes){
+      const children=d.children||[],parent=children.length>0,medium=this._nodeMedium(d),visible=this._showWithoutIp||liveboxHasIp(d);
+      if(!visible&&!parent)continue;
+      const li=make('li',parent?'metro-parent':'metro-client');const color=parent||medium==='cpl'||medium==='wifi'?tone(medium):incoming;li.style.setProperty('--tone',color);
+      const expanded=force||!this._metroCollapsed.has(d.entityId);
+      const toggle=parent?()=>{if(this._metroCollapsed.has(d.entityId))this._metroCollapsed.delete(d.entityId);else this._metroCollapsed.add(d.entityId);this._paint();}:null;
+      const label=!visible&&medium==='cpl'&&!/^cpl\b/i.test(d.name)?'CPL · '+d.name:d.name;
+      const meta=visible?([d.ip||(d.source==='livebox'?'Nœud Livebox':'IP inconnue'),d.cplRadioBand?`${d.cplRadioBand} GHz`:null].filter(Boolean).join(' · ')):`${children.reduce((a,c)=>a+this._count(c),0)} appareils`;
+      li.append(row(label,meta,visible?d:null,toggle,expanded));if(parent&&expanded)li.append(list(children,color));ul.append(li);
+    }return ul;};
+    for(const group of groups){const port=make('section','metro-port');port.dataset.group=group.key;const expanded=force||this._expanded?.has(group.key);const color=tone(group.type);port.style.setProperty('--tone',color);
+      const count=group.roots.reduce((a,n)=>a+this._count(n),0);const toggle=()=>{if(this._expanded.has(group.key))this._expanded.delete(group.key);else this._expanded.add(group.key);this._paint();};
+      port.append(row(group.label,`${count} appareil${count===1?'':'s'}`,null,toggle,expanded));if(expanded)port.append(list(group.roots,color));ports.append(port);
+    }map.append(ports);
+  }
   _nodeMedium(d){
     if(d.cplRadioBand || liveboxIsHomePlug(d) || d.link==='cpl')return 'cpl';
     if(liveboxIsVelop(d) || d.cudyAccessPoint || d.link==='wifi'||d.type==='wifi')return 'wifi';
@@ -868,22 +941,19 @@ class LiveboxTopologieCard extends HTMLElement {
     return wrapper;
   }
   _select(device){
-    this._selected=device;const el=this.shadowRoot.getElementById('detail');el.replaceChildren();el.classList.add('visible');
-    const info=document.createElement('div');info.className='detail-info';const name=document.createElement('strong');name.textContent=device.name;
-    const sub=document.createElement('small');
-    const signals=[];
-    if(device.linksys?.rssi!=null)signals.push(`Signal Linksys : ${device.linksys.rssi} dBm`);
-    const cudySignal=liveboxSignalValue(this._hass,device.cudy?.signalEntity);
-    if(cudySignal)signals.push(`Signal Cudy : ${cudySignal}`);
-    const shellySignal=liveboxSignalValue(this._hass,device.shellySignalEntity);
-    if(shellySignal)signals.push(`Signal Shelly : ${shellySignal}`);
-    sub.textContent=[device.ip,device.mac,device.deviceType,
-      device.link,device.cudy?.band||device.linksys?.band,...signals,
-      device.online?'En ligne':'Hors ligne'].filter(Boolean).join(' · ');
-    info.append(name,sub);const buttons=document.createElement('div');buttons.className='detail-actions';
-    const more=document.createElement('button');more.className='btn';more.textContent='Fiche HA';more.disabled=!device.entityId.startsWith('device_tracker.');more.title=more.disabled?'Tracker désactivé ou nœud Livebox sans entité':'Ouvrir dans Home Assistant';more.addEventListener('click',()=>this.dispatchEvent(new CustomEvent('hass-more-info',{bubbles:true,composed:true,detail:{entityId:device.entityId}})));
-    const close=document.createElement('button');close.className='btn';close.textContent='✕';close.setAttribute('aria-label','Fermer la fiche');close.addEventListener('click',()=>el.classList.remove('visible'));
-    buttons.append(more,close);el.append(info,buttons);
+    const el=this.shadowRoot.getElementById('detail');this._selected=device;el.replaceChildren();
+    const make=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
+    const head=make('div','device-heading'),name=make('h3','',''+device.name);name.id='device-title';
+    const close=make('button','btn','✕');close.type='button';close.setAttribute('aria-label','Fermer la fiche');close.addEventListener('click',()=>el.close());head.append(name,close);
+    const status=make('div','device-status'+(device.online?' on':''),device.online?'● En ligne':'● Hors ligne');
+    const fields=make('dl','device-fields');
+    const add=(label,value)=>{if(value==null||value==='')return;const row=make('div','device-field');row.append(make('dt','',label+' : '),make('dd','',String(value)));fields.append(row);};
+    add('Adresse IP',device.ip);add('Adresse MAC',device.mac);add('Type',device.deviceType);add('Connexion',device.link);add('Fréquence',device.cudy?.band||device.linksys?.band);
+    if(device.linksys?.rssi!=null)add('Signal Linksys',`${device.linksys.rssi} dBm`);
+    add('Signal Cudy',liveboxSignalValue(this._hass,device.cudy?.signalEntity));add('Signal Shelly',liveboxSignalValue(this._hass,device.shellySignalEntity));
+    const buttons=make('div','detail-actions'),more=make('button','btn primary','Fiche HA');more.type='button';more.disabled=!device.entityId.startsWith('device_tracker.');more.title=more.disabled?'Tracker désactivé ou nœud Livebox sans entité':'Ouvrir dans Home Assistant';more.addEventListener('click',()=>{el.close();this.dispatchEvent(new CustomEvent('hass-more-info',{bubbles:true,composed:true,detail:{entityId:device.entityId}}));});
+    const dismiss=make('button','btn','Fermer');dismiss.type='button';dismiss.addEventListener('click',()=>el.close());buttons.append(dismiss,more);el.append(head,status,fields,buttons);
+    if(!el.open)el.showModal();
   }
   _buttons(box,items){const line=document.createElement('div');line.className='actions';for(const [name,action,primary] of items){const btn=document.createElement('button');btn.className='btn'+(primary?' primary':'');btn.type='button';btn.textContent=name;btn.addEventListener('click',action);line.appendChild(btn);}box.appendChild(line);}
 
@@ -903,7 +973,7 @@ class LiveboxTopologieCardEditor extends HTMLElement {
     style.textContent=`:host{display:block;color:var(--primary-text-color)}
       .form{display:grid;gap:14px;padding:12px 2px}
       label{display:grid;gap:5px;font-size:14px}
-      input[type=text]{width:100%;box-sizing:border-box;border:1px solid var(--divider-color);border-radius:8px;background:var(--secondary-background-color);padding:11px;color:var(--primary-text-color);font:inherit}
+      input[type=text],select{width:100%;box-sizing:border-box;border:1px solid var(--divider-color);border-radius:8px;background:var(--secondary-background-color);padding:11px;color:var(--primary-text-color);font:inherit}
       .toggle{display:flex;align-items:center;gap:10px}
       .note{font-size:12px;color:var(--secondary-text-color);line-height:1.5}
       .state{font-size:12px;color:var(--secondary-text-color)}`;
@@ -917,6 +987,7 @@ class LiveboxTopologieCardEditor extends HTMLElement {
     addField('Titre de la carte','title','Mon réseau Livebox');
     addField('Nom du routeur','router_name','Livebox 7');
     addField('Adresse IP du routeur','router_ip','192.168.1.1');
+    const viewLabel=document.createElement('label');viewLabel.textContent='Vue au démarrage';const viewSelect=document.createElement('select');for(const [v,t] of [['metro','Métro'],['classic','Classique']]){const opt=document.createElement('option');opt.value=v;opt.textContent=t;viewSelect.append(opt);}viewSelect.value=this._config.view==='classic'?'classic':'metro';viewSelect.addEventListener('change',()=>this._update('view',viewSelect.value));viewLabel.append(viewSelect);form.append(viewLabel);
     const note=document.createElement('p');note.className='note';
     note.textContent='Regroupements automatiques uniquement : hiérarchie Orange, adaptateurs HomePlug via DeviceType et clients Wi-Fi Velop via capteurs Linksys. Aucun mapping manuel des appareils.';
     form.appendChild(note);

@@ -31,7 +31,7 @@ with sync_playwright() as pw:
         page.on('pageerror', lambda e: failures.append(str(e)))
         page.evaluate('''({states,topology}) => {
           const card = document.querySelector('livebox-topologie-card');
-          card.setConfig({type:'custom:livebox-topologie-card'});
+          card.setConfig({type:'custom:livebox-topologie-card',view:'classic'});
           card.hass = {states, connection: {
             sendMessagePromise: msg => Promise.resolve(msg.type==='livebox_reseau/get'
               ? {overrides:{'mac:020000000002':{group:'eth:ETH4',name:'Manually renamed',hidden:true}},revision:4}

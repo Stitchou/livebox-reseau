@@ -43,7 +43,7 @@ def setup(page):
     page.add_script_tag(content=JS)
     page.evaluate('''({states,topology})=>{
        const card=document.querySelector('livebox-topologie-card');
-       card.setConfig({type:'custom:livebox-topologie-card',title:'Réseau de démonstration',router_name:'Routeur de test',router_ip:'192.0.2.1'});
+       card.setConfig({type:'custom:livebox-topologie-card',view:'classic',title:'Réseau de démonstration',router_name:'Routeur de test',router_ip:'192.0.2.1'});
        card.hass={states,connection:{sendMessagePromise:msg=>Promise.resolve(msg.type==='livebox_reseau/get'?{overrides:{},revision:1}:topology),subscribeMessage:()=>Promise.resolve(()=>{})}};
        }''',{'states':states,'topology':topology})
     page.wait_for_function("document.querySelector('livebox-topologie-card')?._topologyStatus==='ready'")

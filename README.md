@@ -123,9 +123,19 @@ La case est un contrôle d'affichage local à la carte ; son état revient à **
 
 1. Ajouter le dépôt GitHub `https://github.com/Stitchou/livebox-reseau` comme **intégration** personnalisée dans HACS si ce n'est pas déjà fait.
 2. Après publication de la release `v0.8.0` sur GitHub, installer ou mettre à jour depuis HACS. Pour une installation manuelle, copier le dossier `custom_components/livebox_reseau` du ZIP dans `/config/custom_components/livebox_reseau` en remplaçant les fichiers existants, **sans désinstaller** l’intégration.
-3. Redémarrer uniquement **Home Assistant Core** pour recharger le code Python.
-4. Vérifier l'URL de la ressource Lovelace : `/livebox-reseau/livebox-topologie-card.js?v=0.8.0` (mise à jour automatique en mode stockage, sinon corriger la ressource manuelle).
+3. Redémarrer uniquement **Home Assistant Core** lors de la première installation, de la migration vers ce chargeur ou d’une modification Python.
+4. Vérifier l'URL de la ressource Lovelace : `/livebox-reseau/livebox-topologie-loader.js` (mise à jour automatique en mode stockage, sinon corriger la ressource manuelle).
 5. Recharger le navigateur (`Ctrl + Maj + R`) si l'ancienne carte est encore dans le cache.
+
+### Mises à jour graphiques sans redémarrage Core
+
+À partir de la v0.8.0, une ressource Lovelace permanente charge le fichier de la carte avec un paramètre unique à chaque nouveau chargement de page. Le serveur statique conserve ses en-têtes de cache longue durée désactivés. Le chargeur ne consulte pas la Livebox et ne lance aucune tâche périodique.
+
+- **Première migration vers ce chargeur :** redémarrer Core une fois pour migrer automatiquement l’ancienne ressource. En mode YAML, remplacer l’ancienne URL par `/livebox-reseau/livebox-topologie-loader.js`, type `module`, puis recharger les ressources.
+- **Mises à jour exclusivement frontend :** installer via HACS, puis recharger complètement le navigateur (Firefox : `Ctrl + Maj + R`) ; sur mobile, recharger l’application ou réinitialiser son cache frontend si nécessaire. Une carte déjà ouverte ne change pas de code sans rechargement de page.
+- **Modifications Python, dépendances ou API backend :** redémarrer Core. En cas de doute sur le contenu d’une mise à jour, redémarrer Core.
+- HACS peut continuer à demander un redémarrage : ce dépôt reste une intégration. Le chargeur ne modifie ni HACS ni ses notifications.
+- Garder une seule ressource Livebox Réseau, celle du chargeur ; si une ancienne ressource a été ajoutée manuellement en double, la retirer des ressources Lovelace. Les autres ressources ne sont pas modifiées.
 
 Les mises à jour ne suppriment pas `.storage/livebox_reseau_map`. Une sauvegarde Home Assistant reste recommandée avant toute mise à jour.
 
@@ -137,6 +147,8 @@ Tests fournis dans `tests/` :
 python -m compileall -q custom_components/livebox_reseau
 pytest -q tests/test_topology.py tests/test_backend.py
 node --check custom_components/livebox_reseau/frontend/livebox-topologie-card.js
+node --input-type=module --check < custom_components/livebox_reseau/frontend/livebox-topologie-loader.js
+node --experimental-vm-modules tests/test_frontend_reload.cjs
 node tests/test_v074_dynamic.cjs
 node tests/test_grid_options.cjs
 node tests/test_v078_radio.cjs

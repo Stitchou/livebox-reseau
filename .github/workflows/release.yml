@@ -16,7 +16,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TAG: ${{ github.ref_name }}
     steps:
-      - name: Publier la release
+      - name: Publier la release depuis le changelog
         shell: bash
         run: |
           set -euo pipefail
@@ -35,8 +35,54 @@ jobs:
             exit 1
           fi
 
+          # Lire le changelog du tag, jamais celui de la branche courante.
+          workdir=$(mktemp -d)
+          trap 'rm -rf -- "$workdir"' EXIT
+          gh api --method GET "repos/$GH_REPO/contents/CHANGELOG.md" \
+            -f "ref=$TAG" --jq '.content' | base64 --decode > "$workdir/CHANGELOG.md"
+
+          python3 - "$TAG" "$workdir" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          tag, directory = sys.argv[1:]
+          path = Path(directory)
+          version = tag[1:]
+          base = version.split('-', 1)[0]
+          changelog = (path / 'CHANGELOG.md').read_text(encoding='utf-8-sig')
+          headings = list(re.finditer(r'^#{1,2}[ \t]+([^\n]+)$', changelog, re.M))
+          sections = {}
+          for i, heading in enumerate(headings):
+              # Format : ## 0.8.0 — Titre (ou version beta explicite).
+              match = re.fullmatch(
+                  r'v?(\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?)'
+                  r'(?:[ \t]+\([^\n]*?\))?[ \t]+[—–-][ \t]+(.+)',
+                  heading.group(1).strip(),
+              )
+              if not match:
+                  continue
+              key, title = match.groups()
+              if key in sections:
+                  sys.exit(f'Changelog ambigu : plusieurs sections pour {key}.')
+              end = headings[i + 1].start() if i + 1 < len(headings) else len(changelog)
+              sections[key] = (title.strip(), changelog[heading.end():end].strip())
+
+          # Une beta peut partager les notes de sa future version stable.
+          section = sections.get(version) or sections.get(base)
+          if not section or not section[0] or not section[1]:
+              sys.exit(f'Publication refusée : notes absentes pour {tag} dans CHANGELOG.md.')
+          title, notes = section
+          (path / 'title.txt').write_text(f'{tag} — {title}', encoding='utf-8')
+          (path / 'notes.md').write_text(notes + '\n', encoding='utf-8')
+          PY
+
+          title=$(cat "$workdir/title.txt")
+          printf 'Titre : %s\nNotes :\n' "$title"
+          cat "$workdir/notes.md"
+
           gh release create "$TAG" \
             --verify-tag \
-            --title "$TAG" \
-            --generate-notes \
+            --title "$title" \
+            --notes-file "$workdir/notes.md" \
             "${flags[@]}"

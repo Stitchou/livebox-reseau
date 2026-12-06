@@ -1,3 +1,13 @@
+## 0.8.0 — Métro adaptatif et fiche appareil modale
+
+- Nouvelle vue Métro par défaut, sans bulles individuelles, avec colonnes par interface sur PC et disposition verticale sur les cartes étroites. Couleurs Ethernet, Wi-Fi et CPL conservées.
+- Vue Classique conservée ; sélecteur Métro / Classique et option `view` dans l’éditeur Lovelace (`metro` par défaut, `classic` facultatif).
+- Les deux vues utilisent le même moteur de topologie, les mêmes filtres et les mêmes relations. Les ports et sous-branches du métro peuvent être repliés séparément.
+- Remplace le panneau de détails en bas de carte par une boîte de dialogue native centrée, avec état, IP, MAC, type, connexion, fréquence et RSSI Linksys/Cudy/Shelly disponibles. Fermeture par croix, Échap, bouton ou clic extérieur.
+- Conserve l’événement Home Assistant `hass-more-info` et les conditions d’activation de Fiche HA ; fermeture de la popup avant transmission de l’événement.
+- Aucun changement aux commandes WebSocket, au moteur d’association ni au stockage. Version et URL de ressource mises à jour (`?v=0.8.0`).
+- Tests automatisés : moteur, backend, RSSI, anciens rendus, nouveau rendu sur PC/mobile, recherche, filtres, repli et fiche modale. Tests avec données fictives ; HAOS réel non testé.
+
 ## 0.7.8 (développement) — Cudy Router et RSSI Shelly
 
 - Ajoute une commande WebSocket **en lecture seule** `livebox_reseau/radio` qui consulte les registres d'appareils/entités Home Assistant pour les intégrations `cudy_router` et `shelly` ; aucune nouvelle intégration, aucun accès SSH aux points d'accès et aucune écriture réseau.

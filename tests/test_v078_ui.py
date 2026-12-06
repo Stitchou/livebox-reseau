@@ -41,7 +41,7 @@ def test_cudy_and_shelly_details():
             page.add_script_tag(content=JS)
             page.evaluate('''({states,topology,radio})=>{
                 const card=document.querySelector('livebox-topologie-card');
-                card.setConfig({type:'custom:livebox-topologie-card',title:'Réseau test'});
+                card.setConfig({type:'custom:livebox-topologie-card',view:'classic',title:'Réseau test'});
                 card.hass={states,connection:{sendMessagePromise:({type})=>Promise.resolve(
                     type==='livebox_reseau/get'?{revision:0,overrides:{}}:
                     type==='livebox_reseau/radio'?radio:topology)}};

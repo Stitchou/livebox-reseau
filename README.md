@@ -2,17 +2,28 @@
 
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-int%C3%A9gration%20personnalis%C3%A9e-41BDF5)](https://www.home-assistant.io/)
 [![HACS](https://img.shields.io/badge/HACS-d%C3%A9p%C3%B4t%20personnalis%C3%A9-41BDF5)](https://www.hacs.xyz/)
-![Version](https://img.shields.io/badge/version-v0.7.8-blue)
+![Version](https://img.shields.io/badge/version-v0.8.0-blue)
 
-**Version 0.7.8 de développement : ajout des deux points d'accès Cudy et des signaux Wi-Fi Cudy/Shelly.** La topologie Orange/Linksys et le filtre réversible « Afficher sans IP » de la v0.7.7 sont conservés. Les prises Shelly situées derrière TP-Link Spare1 restent à leur place : leurs capteurs servent uniquement au RSSI dans la fiche. **Ce correctif n'a pas encore été testé sur l'installation Home Assistant réelle.**
+**Version 0.8.0 — Métro adaptatif et fiche appareil en fenêtre modale.** Le métro est la vue principale par défaut, la vue classique reste accessible. Les associations Orange/Linksys/Cudy et les RSSI Shelly sont conservés sans changement de topologie. Les tests automatisés sont passés sur données fictives ; la validation sur une installation Home Assistant réelle reste à effectuer.
 
-Carte Lovelace affichant les ports de la Livebox, les équipements reliés et la hiérarchie des connexions. Les relations sont entièrement automatiques : pas de déplacement manuel des appareils. Les anciens réglages enregistrés dans `.storage/livebox_reseau_map` restent sur disque, mais **ne modifient plus la topologie**. Les options de la carte ne concernent que son titre et les libellés de routeur.
+Carte Lovelace affichant les ports de la Livebox, les équipements reliés et la hiérarchie des connexions. Les relations sont entièrement automatiques : pas de déplacement manuel des appareils. Les anciens réglages enregistrés dans `.storage/livebox_reseau_map` restent sur disque, mais **ne modifient plus la topologie**. Les options de la carte concernent son titre, les libellés de routeur et la vue au démarrage.
 
-## Aperçu de la carte réelle (données synthétiques)
+## Les deux vues (données synthétiques)
+
+![Vue métro de la carte v0.8.0 sur PC](assets/metro-pc-fictif.png)
+
+[Vue métro mobile](assets/metro-mobile-fictif.png) · [Fiche appareil mobile](assets/fiche-mobile-fictive.png)
+
+- **Métro** : colonnes par interface sur une largeur de carte d'au moins 1100 px, branches verticales en dessous de ce seuil. Les couleurs et les relations parent/enfant sont conservées ; les appareils sont représentés par des stations sans bulles individuelles.
+- **Classique** : ancien rendu graphique, accessible depuis la barre d'outils.
+- Les deux vues utilisent les mêmes filtres et données. Les ports peuvent être dépliés/repliés ; dans le métro, les sous-branches disposent également d'un bouton dédié. Le choix via la barre d'outils est local à la carte ; la vue au démarrage se configure dans l'éditeur ou dans le YAML (`view: metro` ou `view: classic`). Une configuration existante sans `view` ouvre le métro.
+- Au clic sur un appareil, les informations IP, MAC, type, connexion, fréquence, RSSI disponibles et état sont affichées dans une fenêtre modale centrée. Fermeture par Échap, croix, bouton Fermer ou clic à l'extérieur. Le bouton **Fiche HA** émet le même événement `hass-more-info` qu'avant et reste désactivé pour un nœud sans `device_tracker`.
+
+## Aperçu de la vue classique (données synthétiques)
 
 ![Capture de test du composant v0.7.7 avec nœuds sans IP masqués, sans nom ni adresse personnelle](assets/topologie-exemple-fictif.png)
 
-*Capture de référence réalisée avec le composant JavaScript et des appareils fictifs, avec des adresses de documentation `192.0.2.0/24`. L'image n'est pas une maquette artistique et ne représente pas les appareils du réseau réel.*
+*Capture de référence de la vue classique réalisée avec le composant JavaScript et des appareils fictifs, avec des adresses de documentation `192.0.2.0/24`. L'image n'est pas une maquette artistique et ne représente pas les appareils du réseau réel.*
 
 **Exemple du filtre v0.7.7 :** [case décochée (14 appareils)](assets/topologie-sans-ip-fictif.png) · [case cochée (19 appareils)](assets/topologie-sans-ip-affiches-fictif.png) · [vue mobile](assets/topologie-sans-ip-mobile-fictif.png).
 
@@ -24,7 +35,7 @@ Carte Lovelace affichant les ports de la Livebox, les équipements reliés et la
 - **Facultative, pour les prises Shelly :** intégration officielle **Shelly** et ses capteurs « Force du signal ».
 - **Inutiles pour cette version :** HomePlug AV, TP-Link WPA Powerline, accès administrateur aux CPL ou configuration cloud.
 
-## Fonctionnement de la v0.7.8
+## Fonctionnement de la v0.8.0
 
 ### 1. Topologie Orange — source principale
 
@@ -111,9 +122,9 @@ La case est un contrôle d'affichage local à la carte ; son état revient à **
 ## Installation avec HACS
 
 1. Ajouter le dépôt GitHub `https://github.com/Stitchou/livebox-reseau` comme **intégration** personnalisée dans HACS si ce n'est pas déjà fait.
-2. **Pour le ZIP de développement v0.7.8** (non encore publié sur GitHub) : copier son dossier `custom_components/livebox_reseau` dans `/config/custom_components/livebox_reseau` en remplaçant les fichiers existants, **sans désinstaller** l'intégration. HACS ne peut installer cette version que si elle est ensuite publiée dans ton dépôt GitHub.
+2. Après publication de la release `v0.8.0` sur GitHub, installer ou mettre à jour depuis HACS. Pour une installation manuelle, copier le dossier `custom_components/livebox_reseau` du ZIP dans `/config/custom_components/livebox_reseau` en remplaçant les fichiers existants, **sans désinstaller** l’intégration.
 3. Redémarrer uniquement **Home Assistant Core** pour recharger le code Python.
-4. Vérifier l'URL de la ressource Lovelace : `/livebox-reseau/livebox-topologie-card.js?v=0.7.8` (mise à jour automatique en mode stockage, sinon corriger la ressource manuelle).
+4. Vérifier l'URL de la ressource Lovelace : `/livebox-reseau/livebox-topologie-card.js?v=0.8.0` (mise à jour automatique en mode stockage, sinon corriger la ressource manuelle).
 5. Recharger le navigateur (`Ctrl + Maj + R`) si l'ancienne carte est encore dans le cache.
 
 Les mises à jour ne suppriment pas `.storage/livebox_reseau_map`. Une sauvegarde Home Assistant reste recommandée avant toute mise à jour.
@@ -129,7 +140,7 @@ node --check custom_components/livebox_reseau/frontend/livebox-topologie-card.js
 node tests/test_v074_dynamic.cjs
 node tests/test_grid_options.cjs
 node tests/test_v078_radio.cjs
-pytest -q tests/test_v078_radio.py tests/test_v078_ui.py
+pytest -q tests/test_v078_radio.py tests/test_v078_ui.py tests/test_v080_ui.py
 python tests/test_v074_ui.py
 python tests/test_v075_ui.py        # Nécessite Playwright + Chromium
 python tests/test_v076_ui.py        # Teste la fiche sans mapping manuel
@@ -138,7 +149,7 @@ python tests/test_v077_no_ip.py     # Masqué -> affiché -> masqué, sur PC et 
 
 Les scénarios de test comprennent : trois HomePlug au même niveau, nouveau CPL de nom neutre, Cudy et trois appareils frères sous le même CPL avec cadre violet, absence de faux rattachement au Cudy, deux radios distinctes, déplacement ETH, clients Linksys Wi-Fi vs wired, conflit entre deux Velop, inventaire sans tracker et affichage mobile 375 px.
 
-**Non vérifié :** fonctionnement de la v0.7.8 sur ton HAOS réel (association effective des deux AP Cudy et des Shelly avec tes données). Les tests utilisent des jeux de données fictifs, dont un navigateur Chromium, et vérifient la conservation des parents Spare1. Le modèle d'attribution par fréquence des CPL reste limité par les détails réellement remontés dans `Children`.
+**Non vérifié :** fonctionnement de la v0.8.0 sur une instance HAOS réelle, rendu dans les tableaux de bord et ouverture effective de la fiche HA (l’événement est testé en navigateur). Les tests utilisent des jeux de données fictifs, dont un navigateur Chromium, et vérifient la conservation des parents Spare1. Le modèle d'attribution par fréquence des CPL reste limité par les détails réellement remontés dans `Children`.
 
 ## Documentation complémentaire
 

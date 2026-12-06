@@ -28,7 +28,8 @@ LINKS = {"wifi", "ethernet", "cpl", "other"}
 _LOGGER = logging.getLogger(__name__)
 FRONTEND_PATH = Path(__file__).parent / "frontend"
 URL_BASE = "/livebox-reseau"
-RESOURCE_URL = URL_BASE + "/livebox-topologie-card.js?v=0.8.0"
+RESOURCE_URL = URL_BASE + "/livebox-topologie-loader.js"
+LEGACY_RESOURCE_URL = URL_BASE + "/livebox-topologie-card.js"
 TOPOLOGY_CACHE_SECONDS = 900
 TOPOLOGY_FORCE_MIN_SECONDS = 45
 
@@ -79,7 +80,11 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             await resources.async_get_info()
             existing = list(resources.async_items())
             item = next((r for r in existing if
-                         r["url"].split("?")[0] == RESOURCE_URL.split("?")[0]), None)
+                         r["url"].split("?", 1)[0] == RESOURCE_URL), None)
+            if item is None:
+                # Migration de la ressource existante : conserve son ID.
+                item = next((r for r in existing if
+                             r["url"].split("?", 1)[0] == LEGACY_RESOURCE_URL), None)
             if item is None:
                 await resources.async_create_item(
                     {"res_type": "module", "url": RESOURCE_URL}

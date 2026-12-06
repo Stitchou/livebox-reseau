@@ -57,7 +57,20 @@ async def main():
     assert await m.async_setup(hass,{})
     assert len(hass.registered)==6 and len(hass.static_paths)==1
     assert len(resources.entries)==2 and resources.entries[0]['url']=='/hacsfiles/other/file.js'
-    assert resources.entries[1]['url'].startswith('/livebox-reseau/livebox-topologie-card.js')
+    assert resources.entries[1]['url']=='/livebox-reseau/livebox-topologie-loader.js'
+    assert hass.static_paths[0].cache_headers is False
+    # Migration en place depuis une ancienne version, puis démarrage idempotent.
+    legacy=FakeResources()
+    legacy.entries.append({'id':'livebox-old','url':'/livebox-reseau/livebox-topologie-card.js?v=0.7.8','type':'module'})
+    migration=Hass();migration.data['lovelace']=types.SimpleNamespace(resource_mode='storage',resources=legacy)
+    assert await m.async_setup(migration,{})
+    assert len(legacy.entries)==2 and legacy.entries[1]['id']=='livebox-old'
+    assert legacy.entries[1]['url']==m.RESOURCE_URL
+    assert legacy.entries[0]['url']=='/hacsfiles/other/file.js'
+    again=Hass();again.data['lovelace']=migration.data['lovelace']
+    assert await m.async_setup(again,{}) and len(legacy.entries)==2
+    yaml_mode=Hass();yaml_mode.data['lovelace']=types.SimpleNamespace(resource_mode='yaml',resources=legacy)
+    assert await m.async_setup(yaml_mode,{}) and len(legacy.entries)==2
     assert await m.async_setup_entry(hass,None)
     m.websocket_get(hass,conn,{'id':1});assert conn.last['overrides']=={}
     m.websocket_subscribe(hass,conn,{'id':2});assert len(conn.subscriptions)==1

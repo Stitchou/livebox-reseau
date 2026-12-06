@@ -1,0 +1,42 @@
+name: Publication automatique HACS
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Publier la release
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-(alpha|beta|rc)\.[0-9]+$ ]]; then
+            flags=(--prerelease --latest=false)
+          elif [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            status=$(gh api "repos/$GH_REPO/compare/$TAG...main" --jq '.status')
+            if [[ "$status" != ahead && "$status" != identical ]]; then
+              echo "Publication refusée : le commit du tag doit appartenir à main."
+              exit 1
+            fi
+            flags=(--latest)
+          else
+            echo "Format de tag non pris en charge : $TAG"
+            exit 1
+          fi
+
+          gh release create "$TAG" \
+            --verify-tag \
+            --title "$TAG" \
+            --generate-notes \
+            "${flags[@]}"
